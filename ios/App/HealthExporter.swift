@@ -129,7 +129,10 @@ final class HealthExporter: ObservableObject {
             for start in stride(from: 0, to: waiting.count, by: Self.batchSize) {
                 guard defaults.bool(forKey: Self.enabledKey) else { return }
                 let batch = waiting[start..<min(start + Self.batchSize, waiting.count)]
-                let samples = batch.compactMap { Self.sample($0, storeId: archive.storeId, device: device) }
+                let stages = defaults.bool(forKey: "exportExperimentalSleepStages")
+                let samples = batch.flatMap {
+                    Self.samples($0, archive: archive, device: device, estimateStages: stages)
+                }
                 if !samples.isEmpty { try await store.save(samples) }
                 if let last = batch.last(where: { $0.type != .sleep }) {
                     defaults.set("\(archive.storeId)/\(last.id)", forKey: Self.cursorKey)
@@ -264,6 +267,42 @@ final class HealthExporter: ObservableObject {
         try? await route.insertRouteData(locations)
         _ = try? await route.finishRoute(with: saved, metadata: nil)
         return true
+    }
+
+    static func samples(
+        _ record: HealthRecord, archive: HealthArchive, device: HKDevice?, estimateStages: Bool
+    ) -> [HKSample] {
+        guard let original = sample(record, storeId: archive.storeId, device: device) else { return [] }
+        guard estimateStages, record.type == .sleep,
+              let estimate = SleepEstimate.calculate(
+                record, heart: archive.byType[.heartRate] ?? [], steps: archive.byType[.steps] ?? []
+              ), estimate.deep + estimate.rem > 0 else { return [original] }
+
+        // Partition the interval, including trailing seconds. Never also emit the whole night.
+        var phases = estimate.minutes
+        if record.duration % 60 != 0 { phases.append(.unknown) }
+        var result: [HKSample] = []
+        var first = 0
+        for end in 1...phases.count {
+            if end < phases.count && phases[end] == phases[first] { continue }
+            let stage: HKCategoryValueSleepAnalysis
+            switch phases[first] {
+            case .rem: stage = .asleepREM
+            case .deep: stage = .asleepDeep
+            case .unknown: stage = .asleepUnspecified
+            }
+            var metadata = original.metadata ?? [:]
+            metadata[HKMetadataKeySyncIdentifier] = "watchbridge-\(archive.storeId)-\(record.id)-segment-\(first)"
+            metadata["com.watchbridge.sleep.method"] = "Experimental BPM and steps estimate v1"
+            result.append(HKCategorySample(
+                type: HKCategoryType(.sleepAnalysis), value: stage.rawValue,
+                start: record.startDate.addingTimeInterval(Double(first * 60)),
+                end: min(record.endDate, record.startDate.addingTimeInterval(Double(end * 60))),
+                device: device, metadata: metadata
+            ))
+            first = end
+        }
+        return result
     }
 
     static func sample(_ record: HealthRecord, storeId: UInt64, device: HKDevice?) -> HKSample? {

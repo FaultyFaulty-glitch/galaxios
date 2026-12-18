@@ -10,6 +10,7 @@ struct MetricView: View {
 
     @EnvironmentObject private var link: WatchLink
     @EnvironmentObject private var companion: Companion
+    @AppStorage("exportExperimentalSleepStages") private var exportStages = false
     @State private var period: Period
     /// Where the finger is on the chart.
     @State private var touched: Date?
@@ -46,10 +47,17 @@ struct MetricView: View {
                 if metric == .energy {
                     Text("Everything you burned, including at rest. It isn't saved to Apple Health, which keeps active and resting energy apart.")
                 } else if metric == .sleep {
-                    Text("Your watch sends completed sessions. Motion estimates can include quiet time awake. Apple Health records time asleep without stages.")
+                    Text("REM and deep sleep are experimental guesses from heart rate patterns and steps. They can be wrong, even when you are awake. Grey means unclassified.")
                 }
             }
-            if metric == .sleep { sleepSessions }
+            if metric == .sleep {
+                Section {
+                    Toggle("Send estimated stages to Apple Health", isOn: $exportStages)
+                } footer: {
+                    Text("Requires Apple Health and Sleep write access. Health may display estimates like measured stages. Applies to future exports only. Previously saved nights stay unchanged.")
+                }
+                sleepSessions
+            }
             trends
         }
         .navigationTitle(metric.title)
@@ -69,6 +77,7 @@ struct MetricView: View {
                     LabeledContent(record.sleepSource, value: "\(minutes / 60) h \(minutes % 60) min")
                     Text(record.startDate..<record.endDate, format: .interval.day().month().hour().minute())
                         .font(.footnote).foregroundStyle(.secondary)
+                    SleepEstimateView(session: record, archive: link.archive)
                 }
             }
         }
