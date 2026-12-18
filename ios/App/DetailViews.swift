@@ -45,12 +45,33 @@ struct MetricView: View {
             } footer: {
                 if metric == .energy {
                     Text("Everything you burned, including at rest. It isn't saved to Apple Health, which keeps active and resting energy apart.")
+                } else if metric == .sleep {
+                    Text("Your watch sends completed sessions. Motion estimates can include quiet time awake. Apple Health records time asleep without stages.")
                 }
             }
+            if metric == .sleep { sleepSessions }
             trends
         }
         .navigationTitle(metric.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var sleepSessions: some View {
+        let recent = (link.archive.byType[.sleep] ?? []).sorted { $0.end > $1.end }.prefix(7)
+        Section("Recent sessions") {
+            if recent.isEmpty {
+                Text("Open Health on your watch to start a session or turn on Auto Sleep.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(recent, id: \.id) { record in
+                let minutes = Int(record.duration) / 60
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(record.sleepSource, value: "\(minutes / 60) h \(minutes % 60) min")
+                    Text(record.startDate..<record.endDate, format: .interval.day().month().hour().minute())
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     /// This week next to the one before. Today isn't over yet, so it doesn't count.

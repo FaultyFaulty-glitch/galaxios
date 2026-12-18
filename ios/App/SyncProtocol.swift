@@ -21,6 +21,16 @@ struct HealthRecord: Equatable {
     var endDate: Date { startDate.addingTimeInterval(TimeInterval(duration)) }
     /// Seconds since 1970.
     var end: Int { Int(start) + Int(duration) }
+
+    // Sleep uses the existing value field. Older watches send 1 (Wear OS).
+    var isManualSleep: Bool { type == .sleep && value == 2 }
+    var sleepSource: String {
+        switch value {
+        case 2: "Manual"
+        case 3: "Motion estimate"
+        default: "Wear OS"
+        }
+    }
 }
 
 /// The format spoken with the watch (little-endian). Must match HealthRecord.kt; both sides are

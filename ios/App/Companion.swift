@@ -161,7 +161,12 @@ final class Companion: ObservableObject {
             showsCamera = true
         }
         Task {
-            if link.health.shouldAskAgain { await link.turnOnHealth() }
+            if link.health.shouldAskAgain {
+                await link.turnOnHealth()
+            } else {
+                // Sleep permission may have changed while the watch was out of range.
+                await link.health.export(link.archive, watch: link.details?.model)
+            }
             let profile = await link.health.profile()
             if (profile.map { NSDictionary(dictionary: $0) }) != (self.profile.map { NSDictionary(dictionary: $0) }) {
                 self.profile = profile

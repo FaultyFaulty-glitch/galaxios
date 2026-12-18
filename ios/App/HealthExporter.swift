@@ -16,9 +16,12 @@ final class HealthExporter: ObservableObject {
     private let store = HKHealthStore()
     private let defaults = UserDefaults.standard
     private var isExporting = false
+    private var pending: (archive: HealthArchive, watch: String?)?
+    @Published private(set) var sleepAllowed = false
 
     private static let enabledKey = "healthEnabled"
     private static let cursorKey = "healthCursor"
+    private static let sleepCursorKey = "healthSleepCursor"
     private static let batchSize = 500
 
     init() {
@@ -26,6 +29,7 @@ final class HealthExporter: ObservableObject {
             state = .unavailable
         } else {
             state = defaults.bool(forKey: Self.enabledKey) ? .on : .off
+            sleepAllowed = store.authorizationStatus(for: HKCategoryType(.sleepAnalysis)) == .sharingAuthorized
         }
     }
 
@@ -57,7 +61,8 @@ final class HealthExporter: ObservableObject {
         state != .off && state != .unavailable
             && (store.authorizationStatus(for: HKWorkoutType.workoutType()) == .notDetermined
                 || store.authorizationStatus(for: HKQuantityType(.oxygenSaturation)) == .notDetermined
-                || store.authorizationStatus(for: HKCategoryType(.mindfulSession)) == .notDetermined)
+                || store.authorizationStatus(for: HKCategoryType(.mindfulSession)) == .notDetermined
+                || store.authorizationStatus(for: HKCategoryType(.sleepAnalysis)) == .notDetermined)
     }
 
     func turnOn() async {
@@ -72,40 +77,70 @@ final class HealthExporter: ObservableObject {
 
     func turnOff() {
         defaults.set(false, forKey: Self.enabledKey)
+        pending = nil
         state = .off
     }
 
     /// Saves what hasn't been saved yet. Harmless to repeat: every sample carries a sync
     /// identifier, so Health never ends up with one twice.
     func export(_ archive: HealthArchive, watch: String?) async {
-        guard defaults.bool(forKey: Self.enabledKey), state != .unavailable, !isExporting else { return }
+        guard defaults.bool(forKey: Self.enabledKey), state != .unavailable else { return }
+        // A Bluetooth batch can land while HealthKit is saving the previous one.
+        // The newest archive includes all earlier batches from this watch.
+        pending = (archive, watch)
+        guard !isExporting else { return }
         isExporting = true
         defer { isExporting = false }
+        while let next = pending {
+            pending = nil
+            await saveRecords(next.archive, watch: next.watch)
+        }
+    }
 
+    /// A step export must never mark a night as saved when Sleep access was off.
+    static func waiting(
+        _ archive: HealthArchive, allowed: Set<HealthType>, cursor: UInt32, sleepCursor: UInt32
+    ) -> [HealthRecord] {
+        archive.records.filter {
+            allowed.contains($0.type) && $0.id > ($0.type == .sleep ? sleepCursor : cursor)
+        }
+    }
+
+    private func saveRecords(_ archive: HealthArchive, watch: String?) async {
         let device = HKDevice(
             name: "Galaxy Watch", manufacturer: "Samsung", model: watch, hardwareVersion: nil,
             firmwareVersion: nil, softwareVersion: nil, localIdentifier: nil, udiDeviceIdentifier: nil
         )
         let allowed = Set(Self.types.filter { store.authorizationStatus(for: $0.value) == .sharingAuthorized }.keys)
+        sleepAllowed = allowed.contains(.sleep)
         guard !allowed.isEmpty else {
             state = .failed("Allow Galaxios in Health › your picture › Apps.")
             return
         }
         // "store/id", so a reinstalled watch app starts from the beginning
-        let saved = defaults.string(forKey: Self.cursorKey)?.split(separator: "/") ?? []
-        let cursor = saved.first.map(String.init) == String(archive.storeId) ? UInt32(saved.last ?? "") ?? 0 : 0
-        let waiting = archive.records.filter { $0.id > cursor }
+        func cursor(_ key: String) -> UInt32 {
+            let saved = defaults.string(forKey: key)?.split(separator: "/") ?? []
+            return saved.first.map(String.init) == String(archive.storeId) ? UInt32(saved.last ?? "") ?? 0 : 0
+        }
+        let waiting = Self.waiting(
+            archive, allowed: allowed, cursor: cursor(Self.cursorKey), sleepCursor: cursor(Self.sleepCursorKey)
+        )
         do {
             for start in stride(from: 0, to: waiting.count, by: Self.batchSize) {
+                guard defaults.bool(forKey: Self.enabledKey) else { return }
                 let batch = waiting[start..<min(start + Self.batchSize, waiting.count)]
-                let samples = batch.filter { allowed.contains($0.type) }
-                    .compactMap { Self.sample($0, storeId: archive.storeId, device: device) }
+                let samples = batch.compactMap { Self.sample($0, storeId: archive.storeId, device: device) }
                 if !samples.isEmpty { try await store.save(samples) }
-                defaults.set("\(archive.storeId)/\(batch.last!.id)", forKey: Self.cursorKey)
+                if let last = batch.last(where: { $0.type != .sleep }) {
+                    defaults.set("\(archive.storeId)/\(last.id)", forKey: Self.cursorKey)
+                }
+                if let sleep = batch.last(where: { $0.type == .sleep }) {
+                    defaults.set("\(archive.storeId)/\(sleep.id)", forKey: Self.sleepCursorKey)
+                }
             }
-            state = .on
+            if defaults.bool(forKey: Self.enabledKey) { state = .on }
         } catch {
-            state = .failed(error.localizedDescription)
+            if defaults.bool(forKey: Self.enabledKey) { state = .failed(error.localizedDescription) }
         }
     }
 
@@ -249,10 +284,13 @@ final class HealthExporter: ObservableObject {
         case .floors: return quantity(.flightsClimbed, .count(), value.rounded())
         case .heartRate: return quantity(.heartRate, .count().unitDivided(by: .minute()), value)
         case .sleep:
+            guard record.duration > 0 else { return nil }
+            var sleepMetadata = metadata
+            if record.isManualSleep { sleepMetadata[HKMetadataKeyWasUserEntered] = true }
             return HKCategorySample(
                 type: HKCategoryType(.sleepAnalysis),
                 value: HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
-                start: record.startDate, end: record.endDate, device: device, metadata: metadata
+                start: record.startDate, end: record.endDate, device: device, metadata: sleepMetadata
             )
         // Includes energy burned at rest, so it would be wrong as active energy
         case .calories: return nil

@@ -299,7 +299,7 @@ private struct HealthCard: View {
     private var message: String {
         switch health.state {
         case .off: "Save your watch's data to Health"
-        case .on: "Saving steps, heart rate and sleep"
+        case .on: health.sleepAllowed ? "Health sync on, including sleep" : "To save sleep, allow Galaxios to write Sleep in Health."
         case .unavailable: "This install of Galaxios can't use Health. Your data stays in this app."
         case .failed(let reason): reason
         }

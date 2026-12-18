@@ -169,6 +169,37 @@ final class HealthArchiveTests: XCTestCase {
 
 @MainActor
 final class HealthExporterTests: XCTestCase {
+    func testWatchSleepSurvivesRetryAndLatePermission() throws {
+        // Same 8-hour manual session and 30-minute motion estimate as HealthProtocolTest.kt.
+        let frame = bytes("0102" + "070000000500b83869807000000040" + "080000000500493969080700004040")
+        guard case .records(let records) = SyncProtocol.parseFrame(frame) else {
+            return XCTFail("Expected sleep records")
+        }
+        XCTAssertEqual(records.map(\.duration), [28_800, 1_800])
+        XCTAssertEqual(records.map(\.sleepSource), ["Manual", "Motion estimate"])
+        let now = Date(timeIntervalSince1970: 1_765_370_000)
+        var archive = HealthArchive(file: nil)
+        archive.use(storeId: 42)
+        XCTAssertTrue(archive.add(records, upTo: 8, now: now))
+        XCTAssertTrue(archive.add(records, upTo: 8, now: now))
+        XCTAssertEqual(archive.records.count, 2)
+        XCTAssertTrue(HealthExporter.waiting(archive, allowed: [.steps], cursor: 0, sleepCursor: 0).isEmpty)
+        let waiting = HealthExporter.waiting(archive, allowed: [.sleep], cursor: 20, sleepCursor: 0)
+        XCTAssertEqual(waiting, records)
+        XCTAssertTrue(HealthExporter.waiting(archive, allowed: [.sleep], cursor: 20, sleepCursor: 8).isEmpty)
+        for record in waiting {
+            let sample = try XCTUnwrap(HealthExporter.sample(record, storeId: 42, device: nil) as? HKCategorySample)
+            XCTAssertEqual(sample.categoryType, HKCategoryType(.sleepAnalysis))
+            XCTAssertEqual(sample.value, HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue)
+            XCTAssertEqual(sample.startDate, record.startDate)
+            XCTAssertEqual(sample.endDate, record.endDate)
+            XCTAssertEqual(sample.metadata?[HKMetadataKeySyncIdentifier] as? String, "watchbridge-42-\(record.id)")
+            XCTAssertEqual(sample.metadata?[HKMetadataKeyWasUserEntered] as? Bool ?? false, record.id == 7)
+        }
+        let invalid = HealthRecord(id: 9, type: .sleep, start: 1_765_324_800, duration: 0, value: 1)
+        XCTAssertNil(HealthExporter.sample(invalid, storeId: 42, device: nil))
+    }
+
     private func sample(_ type: HealthType, _ value: Float) -> HKSample? {
         HealthExporter.sample(
             HealthRecord(id: 9, type: type, start: 1_765_324_800, duration: 300, value: value),
