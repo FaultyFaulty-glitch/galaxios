@@ -57,6 +57,8 @@ Test it with the iPhone locked: send yourself a message, then have someone call 
 
 ## 4. Record health data
 
+For this fork's watch timer, automatic sleep estimates and Apple Health setup, use the [sleep guide](SLEEP.md).
+
 On the watch, in Galaxios: **Health**, then turn on **Record health**. It records from then on; it can't read what Samsung Health stored earlier. The data stays on the watch for up to 30 days, until the iPhone app collects it.
 
 For workouts, open the **Workout** app on the watch, pick one and press start. Outdoor ones wait for GPS first. They work without the iPhone nearby and move over when it's back.

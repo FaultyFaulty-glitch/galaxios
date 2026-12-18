@@ -35,6 +35,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- Calling a contact through the iPhone -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- Voice memos, only while recording -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -45,9 +46,9 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- Readings from Galaxios Health, which is signed with the same key -->
     <permission
-        android:name="com.watchbridge.permission.HEALTH_READINGS"
+        android:name="${applicationId}.permission.HEALTH_READINGS"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.watchbridge.permission.HEALTH_READINGS" />
+    <uses-permission android:name="${applicationId}.permission.HEALTH_READINGS" />
     <queries>
         <package android:name="com.watchbridge.health" />
         <!-- The watch's apps, for the iPhone's list -->
@@ -473,7 +474,7 @@
         <receiver
             android:name=".phone.HealthSensors$ReadingReceiver"
             android:exported="true"
-            android:permission="com.watchbridge.permission.HEALTH_READINGS">
+            android:permission="${applicationId}.permission.HEALTH_READINGS">
             <intent-filter>
                 <action android:name="com.watchbridge.action.HEALTH_READING" />
                 <action android:name="com.watchbridge.action.HEALTH_NIGHT" />

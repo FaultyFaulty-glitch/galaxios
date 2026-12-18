@@ -13,7 +13,7 @@ enum class HealthType(val code: Int) {
     FLOORS(3),
     /** Heart rate in beats per minute, at [HealthRecord.start]. */
     HEART_RATE(4),
-    /** Asleep for the whole interval; the value is unused. */
+    /** Asleep for the whole interval. Value is the SleepSource code (legacy value 1). */
     SLEEP(5),
     /** All kilocalories burned during the interval, including those burned at rest. */
     CALORIES(6);

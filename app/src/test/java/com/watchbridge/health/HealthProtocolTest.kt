@@ -23,6 +23,18 @@ class HealthProtocolTest {
     }
 
     @Test
+    fun manualAndMotionSleepMatchTheIPhone() {
+        val records = listOf(
+            HealthRecord(HealthType.SLEEP, 1_765_324_800, 1_765_353_600, SleepSource.MANUAL.code, id = 7),
+            HealthRecord(HealthType.SLEEP, 1_765_361_920, 1_765_363_720, SleepSource.MOTION.code, id = 8)
+        )
+        assertEquals(
+            "0102" + "070000000500b83869807000000040" + "080000000500493969080700004040",
+            hex(HealthProtocol.recordsFrame(records))
+        )
+    }
+
+    @Test
     fun longSleepFitsInOneRecord() {
         val frame = HealthProtocol.recordsFrame(
             listOf(HealthRecord(HealthType.SLEEP, 0, 10 * 3600, 1.0, id = 1))

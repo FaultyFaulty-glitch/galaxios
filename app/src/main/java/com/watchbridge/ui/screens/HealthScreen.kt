@@ -1,5 +1,6 @@
 package com.watchbridge.ui.screens
 
+import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,8 +29,11 @@ import com.watchbridge.health.HealthGattServer
 import com.watchbridge.health.HealthRecorder
 import com.watchbridge.health.HealthStore
 import com.watchbridge.health.HealthSummary
+import com.watchbridge.health.SleepRecorder
+import com.watchbridge.health.SleepSource
 import com.watchbridge.phone.PhoneLink
 import com.watchbridge.ui.components.Footnote
+import com.watchbridge.ui.components.CapsuleButton
 import com.watchbridge.ui.components.MetricCard
 import com.watchbridge.ui.components.NavigationRow
 import com.watchbridge.ui.components.Ring
@@ -38,18 +42,35 @@ import com.watchbridge.ui.components.WatchList
 import com.watchbridge.ui.theme.NumberStyle
 import com.watchbridge.ui.theme.SystemColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Date
 
 private fun ago(seconds: Long): String = DateUtils.getRelativeTimeSpanString(
     seconds * 1000, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
 ).toString()
 
 @Composable
-fun HealthScreen() {
+fun HealthScreen(sleepOnly: Boolean = false, onOpenSleep: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { HealthStore.get(context) }
+    val recorder = remember { SleepRecorder.get(context).also { it.refresh() } }
+    val sleep by recorder.status.collectAsState()
+    val session = sleep.session
+    val elapsed by produceState(0L, session) {
+        if (session != null) {
+            while (true) {
+                recorder.refresh()
+                value = (SleepRecorder.now() - session.start).coerceAtLeast(0)
+                delay(5_000)
+            }
+        }
+    }
+    var confirmDiscard by remember(session) { mutableStateOf(false) }
+    fun clock(seconds: Long) = DateFormat.getTimeFormat(context).format(Date(seconds * 1000))
+    fun duration(seconds: Long) = "${seconds / 3600} h ${seconds % 3600 / 60} min"
     val revision by store.revision.collectAsState()
     val health by produceState(HealthSummary(), revision) {
         value = withContext(Dispatchers.IO) { HealthSummary.read(store) }
@@ -57,7 +78,7 @@ fun HealthScreen() {
     val problem by HealthRecorder.problem.collectAsState()
     val units by PhoneLink.units.collectAsState()
     val goal by PhoneLink.stepGoal.collectAsState()
-    var enabled by remember { mutableStateOf(HealthRecorder.isEnabled(context)) }
+    val enabled = sleep.enabled
 
     fun backgroundGranted() =
         HealthRecorder.BACKGROUND_PERMISSION?.let { HealthRecorder.isGranted(context, it) } ?: true
@@ -65,7 +86,6 @@ fun HealthScreen() {
 
     fun setRecording(on: Boolean) {
         HealthRecorder.setEnabled(context, on)
-        enabled = on
         HealthGattServer.instance?.monitor?.refreshRecording()
         scope.launch { HealthRecorder.apply(context.applicationContext) }
     }
@@ -84,9 +104,78 @@ fun HealthScreen() {
         }
     }
 
-    WatchList(if (enabled) null else "Health", SystemColors.Pink) {
-        if (enabled) {
+    val title = if (sleepOnly) "Sleep" else if (enabled) null else "Health"
+    WatchList(title, if (sleepOnly) SystemColors.Indigo else SystemColors.Pink) {
+        if (enabled && sleepOnly) {
+            if (session != null) {
+                val minimum = session.minimumSeconds
+                item {
+                    MetricCard(
+                        "Recording sleep", R.drawable.ic_w_moon, SystemColors.Teal,
+                        duration(elapsed), "", "Since ${clock(session.start)}"
+                    )
+                }
+                item {
+                    CapsuleButton("Stop & Save", SystemColors.Indigo, R.drawable.ic_check, elapsed >= minimum) {
+                        recorder.stop(session, save = true)
+                    }
+                }
+                if (elapsed < minimum) item { Footnote("Can save after ${minimum / 60} min") }
+                item {
+                    CapsuleButton(if (confirmDiscard) "Confirm Discard" else "Discard", null, R.drawable.ic_close) {
+                        if (confirmDiscard) recorder.stop(session, save = false) else confirmDiscard = true
+                    }
+                }
+                if (confirmDiscard) item {
+                    CapsuleButton("Keep Recording", null) { confirmDiscard = false }
+                }
+            } else {
+                health.sleep?.let { last ->
+                    item {
+                        MetricCard(
+                            "Last sleep", R.drawable.ic_w_moon, SystemColors.Teal,
+                            duration(last.end - last.start), "",
+                            "${clock(last.start)} – ${clock(last.end)} · " +
+                                if (last.id > store.ackedId) "Waiting for iPhone" else "Sent to iPhone"
+                        )
+                    }
+                }
+                item {
+                    NavigationRow("Start Sleep", R.drawable.ic_w_moon, SystemColors.Indigo, "Stop when you wake up") {
+                        recorder.startManual()
+                    }
+                }
+                if (sleep.detector != null) {
+                    item {
+                        SwitchRow(
+                            "Auto Sleep", sleep.automatic,
+                            when {
+                                !sleep.automatic -> "Manual only"
+                                sleep.detector == SleepSource.MOTION -> "Estimate from wrist motion"
+                                else -> "Use Wear OS sleep events"
+                            }
+                        ) { recorder.configure(it, sleep.detector == SleepSource.MOTION) }
+                    }
+                    if (sleep.automatic && sleep.wearSupported && recorder.hasMotion) item {
+                        SwitchRow("Use Motion", sleep.detector == SleepSource.MOTION, "Off uses Wear OS") {
+                            recorder.configure(true, it)
+                        }
+                    }
+                    if (sleep.automatic && sleep.detector == SleepSource.MOTION) item {
+                        Footnote("Starts after 30 quiet minutes between 8 pm and 10 am. Lying still can count as sleep.")
+                    }
+                    if (sleep.monitorMotion && recorder.wristSensor == null) item {
+                        Footnote("This watch needs recent background heart rate readings to confirm you're wearing it.")
+                    }
+                } else item { Footnote("Auto Sleep unavailable. Use Start Sleep to record manually.") }
+            }
+        }
+        if (enabled && !sleepOnly) {
             item { StepRing(health.steps, goal) }
+            item {
+                NavigationRow("Sleep", R.drawable.ic_w_moon, SystemColors.Indigo,
+                    if (session == null) "Timer and detection" else "Recording", onOpenSleep)
+            }
             item {
                 MetricCard(
                     "Heart Rate", R.drawable.ic_health, SystemColors.Red, health.bpm?.toString() ?: "--", "BPM",
@@ -106,7 +195,7 @@ fun HealthScreen() {
                 MetricCard("Floors", R.drawable.ic_hike, SystemColors.Green, health.floors.toString(), "climbed")
             }
         }
-        item {
+        if (!enabled || !sleepOnly) item {
             SwitchRow("Record Health", enabled, "Steps, distance, heart rate and sleep") { on ->
                 val missing = HealthRecorder.PERMISSIONS.filterNot { HealthRecorder.isGranted(context, it) }
                 when {

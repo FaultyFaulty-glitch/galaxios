@@ -65,6 +65,12 @@ class HealthStore private constructor(context: Context) :
         db.beginTransaction()
         try {
             for (record in records) {
+                // A restart after the database commit but before clearing the open timer
+                // can replay a session with a different end. Never count the same time twice.
+                if (record.type == HealthType.SLEEP && db.rawQuery(
+                        "SELECT 1 FROM records WHERE type = ${HealthType.SLEEP.code} AND start < ? AND end > ? LIMIT 1",
+                        arrayOf(record.end.toString(), record.start.toString())
+                    ).use { it.moveToFirst() }) continue
                 val values = ContentValues().apply {
                     put("type", record.type.code)
                     put("start", record.start)
@@ -112,6 +118,15 @@ class HealthStore private constructor(context: Context) :
     /** Time asleep in sleeps that ended after [since], in seconds. */
     fun sleptSeconds(since: Long): Long =
         number("SELECT SUM(end - start) FROM records WHERE type = ${HealthType.SLEEP.code} AND end >= $since").toLong()
+
+    fun latestSleep(): HealthRecord? =
+        readableDatabase.rawQuery(
+            "SELECT start, end, value, id FROM records WHERE type = ${HealthType.SLEEP.code} ORDER BY end DESC LIMIT 1",
+            null
+        ).use {
+            if (it.moveToFirst()) HealthRecord(HealthType.SLEEP, it.getLong(0), it.getLong(1), it.getDouble(2), it.getLong(3))
+            else null
+        }
 
     /** Start of the newest record of this type, or 0. */
     fun newestStart(type: HealthType): Long =

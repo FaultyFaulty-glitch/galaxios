@@ -30,6 +30,7 @@ import com.watchbridge.call.WatchCalls
 import com.watchbridge.complication.Complications
 import com.watchbridge.health.HealthGattServer
 import com.watchbridge.health.HealthRecorder
+import com.watchbridge.health.MotionSleepMonitor
 import com.watchbridge.notification.AncsNotificationPipeline
 import com.watchbridge.notification.AppIconResolver
 import com.watchbridge.notification.AppNameResolver
@@ -375,6 +376,7 @@ class WatchBridgeService : Service() {
             }
         }
         serviceScope.launch { HealthRecorder.apply(this@WatchBridgeService) }
+        serviceScope.launch(Dispatchers.Main) { MotionSleepMonitor(this@WatchBridgeService).run() }
 
         // The connection tile shows the iPhone's battery
         serviceScope.launch {

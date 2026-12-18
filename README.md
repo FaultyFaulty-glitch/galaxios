@@ -1,5 +1,8 @@
 <p align="center"><img src="docs/icon.png" width="120" alt=""></p>
 <h1 align="center">Galaxios</h1>
+
+> **Sleep tracking fork** · [Set up automatic or manual sleep recording](SLEEP.md) on the watch, then sync completed sessions to Galaxios on iPhone and Apple Health. The upstream release downloads below do not include this fork's changes.
+
 <p align="center"><b>Galaxy Watch, meet iPhone.</b><br>Use a Samsung Galaxy Watch 4 or newer with an iPhone. Free and open source.</p>
 <p align="center"><img src="docs/hero.png" width="100%" alt="Galaxios on a Galaxy Watch and an iPhone: the connected iPhone, a run in progress, the daily summary and a route"></p>
 

@@ -10,6 +10,7 @@ import com.watchbridge.MainActivity
 import com.watchbridge.R
 import com.watchbridge.ancs.AncsConstants
 import com.watchbridge.health.HealthStore
+import com.watchbridge.health.SleepRecorder
 import com.watchbridge.notification.NotificationChannels
 import com.watchbridge.service.WatchBridgeService
 import java.time.LocalDate
@@ -41,7 +42,9 @@ object Morning {
         val today = now.toLocalDate().toString()
         if (now.hour !in HOURS || !isOn(context) || prefs(context).getString(KEY_SHOWN, null) == today) return
         // Still asleep, as far as the watch knows: wait for the real morning
-        if (context.getSharedPreferences(HealthStore.PREFS_NAME, Context.MODE_PRIVATE).getLong("asleep_since", 0) != 0L) return
+        val recorder = SleepRecorder.get(context)
+        recorder.refresh()
+        if (recorder.status.value.session != null) return
         prefs(context).edit().putString(KEY_SHOWN, today).apply()
         show(context)
     }

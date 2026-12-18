@@ -40,6 +40,7 @@ import com.watchbridge.ble.BondManager
 import com.watchbridge.ble.ConnectionStateMachine.State
 import com.watchbridge.health.HealthStore
 import com.watchbridge.health.HealthSummary
+import com.watchbridge.health.SleepRecorder
 import com.watchbridge.phone.Agenda
 import com.watchbridge.phone.PhoneBattery
 import com.watchbridge.phone.PhoneLink
@@ -94,6 +95,7 @@ fun HomeScreen(
     val now = System.currentTimeMillis() / 1000
     val usingAndroid = phone == PhoneSwitch.Phone.ANDROID
     val store = remember { HealthStore.get(context) }
+    val sleep by remember { SleepRecorder.get(context) }.status.collectAsState()
     val revision by store.revision.collectAsState()
     val health by produceState(HealthSummary(), revision) {
         value = withContext(Dispatchers.IO) { HealthSummary.read(store) }
@@ -156,6 +158,15 @@ fun HomeScreen(
             verse?.let { VerseCard(it) { onNavigateTo("verse") } }
         }
         item { ActivityCard(health, goal, onNavigateToHealth) }
+        item {
+            val detail = when {
+                !sleep.enabled -> "Turn on Record Health"
+                sleep.session != null -> "Recording · Tap to stop"
+                sleep.automatic && sleep.detector != null -> "Auto Sleep on"
+                else -> "Start a session"
+            }
+            NavigationRow("Sleep", R.drawable.ic_w_moon, SystemColors.Indigo, detail) { onNavigateTo("sleep") }
+        }
         item {
             Platter(
                 brush = Brush.linearGradient(listOf(Color(0xFF1F5C2E), Color(0xFF12351B))),

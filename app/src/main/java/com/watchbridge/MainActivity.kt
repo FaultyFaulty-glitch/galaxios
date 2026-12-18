@@ -147,7 +147,10 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(settings = settings)
                     }
                     composable("health") {
-                        HealthScreen()
+                        HealthScreen(onOpenSleep = { navController.navigate("sleep") })
+                    }
+                    composable("sleep") {
+                        HealthScreen(sleepOnly = true)
                     }
                     composable("share") {
                         com.watchbridge.ui.screens.ShareScreen()

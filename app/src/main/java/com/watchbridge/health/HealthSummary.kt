@@ -10,6 +10,7 @@ data class HealthSummary(
     val floors: Int = 0,
     val bpm: Int? = null,
     val bpmAt: Long = 0,
+    val sleep: HealthRecord? = null,
     /** The lowest and highest heart rate. */
     val range: IntRange? = null,
     val waiting: Int = 0,
@@ -25,6 +26,7 @@ data class HealthSummary(
                 floors = store.total(HealthType.FLOORS, midnight).toInt(),
                 bpm = heart?.value?.toInt(),
                 bpmAt = heart?.start ?: 0,
+                sleep = store.latestSleep(),
                 range = store.heartRateRange(midnight),
                 waiting = store.waitingCount(),
                 syncedAt = store.ackedAt

@@ -1,8 +1,8 @@
 package com.watchbridge.call
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 
 /**
@@ -24,6 +24,6 @@ object CallLink {
     @SuppressLint("MissingPermission")
     fun isUp(context: Context): Boolean = runCatching {
         context.getSystemService(BluetoothManager::class.java)?.adapter
-            ?.getProfileConnectionState(HEADSET_CLIENT) == BluetoothProfile.STATE_CONNECTED
+            ?.getProfileConnectionState(HEADSET_CLIENT) == BluetoothAdapter.STATE_CONNECTED
     }.getOrDefault(false)
 }

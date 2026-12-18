@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.watchbridge.R
@@ -62,9 +63,9 @@ object HealthSensors {
 
     fun stopRun(context: Context) = tell(context, "com.watchbridge.health.STOP_RUN")
 
-    fun isInstalled(context: Context) = runCatching {
-        context.packageManager.getPackageInfo(PACKAGE, 0)
-    }.isSuccess
+    // A debug build can't communicate with an add-on signed by the upstream developer.
+    fun isInstalled(context: Context) =
+        context.packageManager.checkSignatures(context.packageName, PACKAGE) == PackageManager.SIGNATURE_MATCH
 
     private fun intent(kind: String?, minutes: Int = 0): Intent = Intent().setClassName(PACKAGE, ACTIVITY)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
